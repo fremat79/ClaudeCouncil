@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using ClaudeCouncilManager.Models;
 using ClaudeCouncilManager.Services;
 
@@ -162,6 +164,34 @@ public sealed class CouncilViewModel : ObservableObject
 
     /// <summary>Checkbox list for the editor; rebuilt only when the expert list itself changes.</summary>
     public ObservableCollection<MemberChoiceViewModel> MemberChoices { get; } = new();
+
+    /// <summary>The Resume menu: this council's runs, filled by <see cref="LoadRunsAsync"/> when it opens.</summary>
+    public ObservableCollection<RunChoice> Runs { get; } = new();
+
+    /// <summary>Reads the council's runs from Claude Code's transcripts, off the UI thread.</summary>
+    public async Task LoadRunsAsync()
+    {
+        Runs.Clear();
+        Runs.Add(RunChoice.Status(this, "Looking for conversations…"));
+        var folder = WorkingFolder;
+        var name = Name;
+        var lead = (Coordinator ?? Members.FirstOrDefault())?.Name;
+        var current = Model.Sessions.Select(s => s.SessionId).ToHashSet();
+        IReadOnlyList<CouncilRun> runs;
+        try
+        {
+            runs = await Task.Run(() => SessionHistory.CouncilRuns(folder, name, current));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Runs.Clear();
+            Runs.Add(RunChoice.Status(this, "Can't read Claude Code's conversations: " + ex.Message));
+            return;
+        }
+        Runs.Clear();
+        foreach (var run in runs) Runs.Add(RunChoice.For(this, run, lead));
+        if (Runs.Count == 0) Runs.Add(RunChoice.Status(this, "No conversations of this council in its working folder yet."));
+    }
 
     public string? Error
     {

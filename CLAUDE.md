@@ -109,6 +109,23 @@ relaunches each closed member with `--resume <id>` from the same working folder;
 transcript is gone starts a new conversation. Clicking a closed member's chip resumes it if it can.
 Neither ever resends the initial prompt.
 
+**Choosing the run to resume (`SessionHistory.CouncilRuns`, `RunChoice`):** the ▾ next to Resume
+lists the council's runs, built from the transcripts in the working folder's project folder (the
+path with every non-alphanumeric character turned into `-`). Nothing extra is stored. Read off the
+UI thread each time the menu opens:
+- a conversation belongs to the council if its `agent-name` entry (the `--name`) is
+  `COUNCIL.EXPERT`;
+- Claude Code also writes the `--name` as `custom-title`, so only a different title counts as a
+  `/rename`. Named sessions get no `ai-title`, so the menu falls back to the first typed prompt,
+  then to the first peer message;
+- the current run is `Council.Sessions`. Earlier runs are grouped in start order, and the same
+  expert appearing again starts a new run. Time gaps can't be used: members write no transcript
+  until their first message, often minutes after the Start.
+
+Picking a run calls `OpenCouncilAsync(…, runSessions)`. It refuses while any session of the council
+runs, because a `--name` can't be open twice. `LaunchMember` records each resumed id with
+`SetSession`, so the picked run becomes the current one.
+
 **Which sessions are running (`SessionMonitor`):** read from the live `claude.exe` processes
 (WMI `Win32_Process.CommandLine`, the `--name` argument), never from what the app remembers
 launching — a tab closed without `/exit` kills its session. Polled every 5 s off the UI thread for

@@ -42,7 +42,7 @@
                         <ToggleButton DockPanel.Dock="Right" Content="Favorites only" Margin="0,0,8,0" VerticalAlignment="Center"
                                       IsChecked="{Binding FavoriteCouncilsOnly}" Style="{StaticResource FilterToggleStyle}"/>
                         <TextBlock Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0,0,12,0"
-                                   Text="A council is a group of experts working in its own folder. Start opens new, connected sessions; Resume reopens the last conversations; click a member to open just its session."/>
+                                   Text="A council is a group of experts working in its own folder. Start opens new, connected sessions; Resume reopens the last conversations (▾ picks an earlier run); click a member to open just its session."/>
                     </DockPanel>
                     <TextBlock DockPanel.Dock="Top" Margin="7,0,7,6" Text="{Binding NewCouncilBlockedReason}"
                                Style="{StaticResource ErrorLine}"
@@ -75,7 +75,7 @@
                                     <Grid DockPanel.Dock="Bottom" Margin="0,12,0,0">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="1.4*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <Button Margin="0,0,5,0" ToolTipService.ShowOnDisabled="True"
@@ -93,14 +93,50 @@
                                                 </Style>
                                             </Button.Style>
                                         </Button>
-                                        <Button Grid.Column="1" Style="{StaticResource ToolButtonStyle}" Height="44" FontSize="15"
-                                                FontWeight="SemiBold" Margin="5,0,0,0"
-                                                ToolTip="Reopen each member's last conversation (claude --resume)"
-                                                ToolTipService.ShowOnDisabled="True"
-                                                Command="{Binding DataContext.ResumeCouncilCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                CommandParameter="{Binding}">
-                                            <TextBlock Text="⟲  Resume"/>
-                                        </Button>
+                                        <!-- Split button: Resume continues the current run, ▾ picks another one -->
+                                        <Grid Grid.Column="1" Margin="5,0,0,0" Height="44">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="30"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button Style="{StaticResource SplitMainButtonStyle}" FontSize="15" FontWeight="SemiBold"
+                                                    ToolTip="Reopen the conversations of the current run (claude --resume)"
+                                                    ToolTipService.ShowOnDisabled="True"
+                                                    Command="{Binding DataContext.ResumeCouncilCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}">
+                                                <TextBlock Text="⟲  Resume"/>
+                                            </Button>
+                                            <Button Grid.Column="1" Style="{StaticResource SplitMenuButtonStyle}"
+                                                    ToolTip="Choose which run to resume: each Start of the council is a run"
+                                                    Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    Click="OnRunsMenuClick">
+                                                <TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="11"/>
+                                                <Button.ContextMenu>
+                                                    <ContextMenu ItemsSource="{Binding Runs}" MaxWidth="560" Opened="OnRunsMenuOpened"
+                                                                 DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                                        <ContextMenu.ItemContainerStyle>
+                                                            <Style TargetType="MenuItem">
+                                                                <Setter Property="Command" Value="{Binding PlacementTarget.Tag.ResumeRunCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                                                <Setter Property="CommandParameter" Value="{Binding}"/>
+                                                                <Setter Property="IsChecked" Value="{Binding IsCurrent, Mode=OneWay}"/>
+                                                                <Setter Property="Padding" Value="4,6"/>
+                                                            </Style>
+                                                        </ContextMenu.ItemContainerStyle>
+                                                        <ContextMenu.ItemTemplate>
+                                                            <DataTemplate DataType="{x:Type vm:RunChoice}">
+                                                                <StackPanel>
+                                                                    <TextBlock Text="{Binding Header}" FontWeight="SemiBold"/>
+                                                                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"
+                                                                               Visibility="{Binding Title, Converter={StaticResource NullToVis}}"/>
+                                                                    <TextBlock Text="{Binding Details}" FontSize="11" Opacity="0.7"
+                                                                               Visibility="{Binding Details, Converter={StaticResource NullToVis}}"/>
+                                                                </StackPanel>
+                                                            </DataTemplate>
+                                                        </ContextMenu.ItemTemplate>
+                                                    </ContextMenu>
+                                                </Button.ContextMenu>
+                                            </Button>
+                                        </Grid>
                                         <Button Grid.Column="2" Style="{StaticResource ToolButtonStyle}" Width="44" Height="44"
                                                 Padding="0" Margin="10,0,0,0"
                                                 ToolTip="Stop the council's running sessions" ToolTipService.ShowOnDisabled="True"

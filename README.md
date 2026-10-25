@@ -125,6 +125,15 @@ reopen just the closed members.
 - For a single member, right-click its name on the card and choose **Stop the session**.
 - You can also close the tabs yourself or type `/exit`.
 - **⟲ Resume** reopens each member's last conversation.
+- **▾** next to Resume lists the council's runs, newest first. Each **Start** is a run: the
+  conversations the members had from then on. Pick one to reopen those conversations; members
+  that had none in that run start a new one. An entry shows:
+  - the name given with `/rename` to the coordinator's conversation, or else its session id;
+  - its title (Claude Code's automatic title, or else its first prompt);
+  - when it started, its last activity and the members involved.
+
+  The current run is ticked. A different run can be resumed only once the council's sessions are
+  stopped with **■**, and it becomes the current one.
 - Clicking a single member on the card reopens just its session.
 - **▶ Start**, instead, begins new conversations.
 

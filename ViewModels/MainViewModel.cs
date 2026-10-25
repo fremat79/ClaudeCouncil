@@ -105,6 +105,9 @@ public sealed class MainViewModel : ObservableObject
             async p => await RunAsync(() => OpenCouncilAsync((CouncilViewModel)p!, resume: true)),
             // Still useful while some members run: it reopens the ones that are closed.
             p => Settings.IsClaudeUsable && p is CouncilViewModel { IsLaunching: false, CanResume: true, AllSessionsRunning: false });
+        ResumeRunCommand = new RelayCommand(
+            async p => await RunAsync(() => ResumeRunAsync((RunChoice)p!)),
+            p => Settings.IsClaudeUsable && p is RunChoice { Run: not null, Council.IsLaunching: false });
         LaunchCouncilCommand = new RelayCommand(
             async p => await RunAsync(() => OpenCouncilAsync((CouncilViewModel)p!, resume: false)),
             // New conversations only from a stopped council: with sessions open, ■ them first.
@@ -227,6 +230,7 @@ public sealed class MainViewModel : ObservableObject
     public ICommand OpenLogbookCommand { get; }
     public ICommand LaunchCouncilCommand { get; }
     public ICommand ResumeCouncilCommand { get; }
+    public ICommand ResumeRunCommand { get; }
     public ICommand ChangeWorkingFolderCommand { get; }
     public ICommand OpenWorkingFolderCommand { get; }
     public ICommand LaunchMemberCommand { get; }
@@ -546,9 +550,11 @@ public sealed class MainViewModel : ObservableObject
     /// Start (<paramref name="resume"/> false) starts new conversations; a council started from
     /// scratch sends the initial prompt, filling in members whose tab was closed doesn't.
     /// Resume reopens each member's last conversation with --resume (a member without one
-    /// starts a new conversation) and never sends the initial prompt.
+    /// starts a new conversation) and never sends the initial prompt. With
+    /// <paramref name="runSessions"/> (expert id → session id) it resumes that earlier run
+    /// instead, which then becomes the council's current one.
     /// </summary>
-    private async Task OpenCouncilAsync(CouncilViewModel council, bool resume)
+    private async Task OpenCouncilAsync(CouncilViewModel council, bool resume, IReadOnlyDictionary<Guid, Guid>? runSessions = null)
     {
         if (!IsLaunchable(council) || !await IsClaudeReadyAsync()) return;
 
@@ -558,6 +564,13 @@ public sealed class MainViewModel : ObservableObject
             var members = council.Members;
             var running = await RefreshRunningAsync(force: true);
             var open = members.Where(m => running.Contains(Naming.SessionName(council.Name, m.Name))).ToList();
+            if (runSessions is not null && open.Count > 0)
+            {
+                // A session name can be open only once: the running conversations must end first.
+                Info($"Some sessions of council {council.Name} are running:\n\n{SessionList(council, open)}\n\n"
+                     + "Stop them with ■ before resuming another run.");
+                return;
+            }
             var toLaunch = members.Except(open).ToList();
             if (toLaunch.Count == 0)
             {
@@ -565,7 +578,7 @@ public sealed class MainViewModel : ObservableObject
                 return;
             }
 
-            var resumable = resume ? toLaunch.Where(CanResume).ToHashSet() : new HashSet<ExpertViewModel>();
+            var resumable = resume ? toLaunch.Where(m => ResumeId(m) is not null).ToHashSet() : new HashSet<ExpertViewModel>();
             var fresh = !resume && open.Count == 0;
 
             var notes = new List<string>();
@@ -589,7 +602,7 @@ public sealed class MainViewModel : ObservableObject
             {
                 var m = ordered[i];
                 if (i > 0) await Task.Delay(m == lead ? CoordinatorDelay : BetweenTabsDelay);
-                LaunchMember(council, m, resume: resumable.Contains(m), withPrompt: fresh && m == lead);
+                LaunchMember(council, m, resumable.Contains(m) ? ResumeId(m) : null, withPrompt: fresh && m == lead);
             }
         }
         finally
@@ -600,7 +613,32 @@ public sealed class MainViewModel : ObservableObject
             CommandManager.InvalidateRequerySuggested();
         }
 
-        bool CanResume(ExpertViewModel m) => council.Model.SessionFor(m.Id) is { } id && SessionHistory.Exists(id);
+        // The conversation to reopen for a member, if Claude Code still has it.
+        Guid? ResumeId(ExpertViewModel m)
+        {
+            var id = runSessions is null ? council.Model.SessionFor(m.Id)
+                : runSessions.TryGetValue(m.Id, out var runId) ? runId : null;
+            return id is { } existing && SessionHistory.Exists(existing) ? existing : null;
+        }
+    }
+
+    /// <summary>
+    /// Resume menu entry: the current run behaves like the Resume button; an earlier one reopens
+    /// the conversations of that run, and members without one there start a new conversation.
+    /// </summary>
+    private async Task ResumeRunAsync(RunChoice choice)
+    {
+        var council = choice.Council;
+        if (choice.Run is not { } run) return;
+        if (run.IsCurrent)
+        {
+            await OpenCouncilAsync(council, resume: true);
+            return;
+        }
+        var sessions = new Dictionary<Guid, Guid>();
+        foreach (var member in council.Members)
+            if (run.For(member.Name) is { } conversation) sessions[member.Id] = conversation.Id;
+        await OpenCouncilAsync(council, resume: true, sessions);
     }
 
     /// <summary>Clicking a closed member reopens its last conversation, or starts a new one if there is none.</summary>
@@ -615,9 +653,9 @@ public sealed class MainViewModel : ObservableObject
             Info($"Session {sessionName} is already running.");
             return;
         }
-        var resume = council.Model.SessionFor(chip.Expert.Id) is { } id && SessionHistory.Exists(id);
+        var resumeId = council.Model.SessionFor(chip.Expert.Id) is { } id && SessionHistory.Exists(id) ? id : (Guid?)null;
         // A new conversation for one member of a larger council is a recovery: no kickoff prompt.
-        LaunchMember(council, chip.Expert, resume, withPrompt: !resume && council.Members.Count == 1);
+        LaunchMember(council, chip.Expert, resumeId, withPrompt: resumeId is null && council.Members.Count == 1);
         council.NotifyMembership();
         SaveNow();
     }
@@ -679,18 +717,13 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private void LaunchMember(CouncilViewModel council, ExpertViewModel member, bool resume, bool withPrompt)
+    /// <param name="resumeId">The conversation to reopen, or null for a new one.</param>
+    private void LaunchMember(CouncilViewModel council, ExpertViewModel member, Guid? resumeId, bool withPrompt)
     {
-        Guid sessionId;
-        if (resume)
-        {
-            sessionId = council.Model.SessionFor(member.Id)!.Value;
-        }
-        else
-        {
-            sessionId = Guid.NewGuid();
-            council.Model.SetSession(member.Id, sessionId);
-        }
+        var resume = resumeId is not null;
+        var sessionId = resumeId ?? Guid.NewGuid();
+        // Recorded as the member's current session: a resumed earlier run becomes the current one.
+        council.Model.SetSession(member.Id, sessionId);
 
         var members = council.Members;
         var coordinator = council.Coordinator; // non-null whenever members > 1 (IsLaunchable validated it)
