@@ -39,4 +39,10 @@ public sealed class AppSettings
     /// last choice in the stop dialog.
     /// </summary>
     public bool CloseTerminalOnTerminate { get; set; } = true;
+
+    /// <summary>The Council Mesh hub for network councils (e.g. wss://hub.company.local:7480); empty = none.</summary>
+    public string? HubUrl { get; set; }
+
+    /// <summary>The console token for the hub, encrypted for the Windows user (DPAPI, see SecretStore).</summary>
+    public string? HubTokenProtected { get; set; }
 }

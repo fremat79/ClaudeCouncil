@@ -48,6 +48,7 @@ public sealed class CouncilDbContext : DbContext
             e.Property(x => x.Color).HasMaxLength(16);
             e.Property(x => x.Model).HasMaxLength(100);
             e.Property(x => x.Effort).HasMaxLength(16);
+            e.Property(x => x.Node).HasMaxLength(Naming.MaxLength);
         });
 
         model.Entity<Council>(c =>

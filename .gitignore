@@ -431,3 +431,6 @@ FodyWeavers.xsd
 /dist
 # The folder publish profile has no secrets and is needed to build the installer (README).
 !Properties/PublishProfiles/FolderProfile.pubxml
+# Council Mesh hub/node publish profiles (win-x64, linux-x64): no secrets.
+!Mesh/CouncilMesh.Hub/Properties/PublishProfiles/*.pubxml
+!Mesh/CouncilMesh.Node/Properties/PublishProfiles/*.pubxml

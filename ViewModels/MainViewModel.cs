@@ -15,6 +15,7 @@ using ClaudeCouncilManager.Data;
 using ClaudeCouncilManager.Models;
 using ClaudeCouncilManager.Services;
 using ClaudeCouncilManager.Views;
+using CouncilMesh.Core.Protocol;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Win32;
 
@@ -54,7 +55,8 @@ public sealed class MainViewModel : ObservableObject
             settings = new AppSettings();
             _db.Settings.Add(settings);
         }
-        Settings = new SettingsViewModel(settings, Changed);
+        Hub = new HubConnection();
+        Settings = new SettingsViewModel(settings, Hub, Changed);
         _ = Settings.RecheckClaudeAsync(); // until it answers, launching stays disabled
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _saveTimer.Tick += (_, _) => SaveNow();
@@ -81,6 +83,10 @@ public sealed class MainViewModel : ObservableObject
         SelectedExpert = Experts.FirstOrDefault();
         SelectedCouncil = Councils.FirstOrDefault();
 
+        // Network councils: their state comes from the hub, pushed, not polled.
+        Hub.StateChanged += OnHubStateChanged;
+        Settings.ApplyHub();
+
         AddExpertCommand = new RelayCommand(_ => Run(AddExpert));
         ImportExpertsCommand = new RelayCommand(_ => Run(ImportExperts));
         RemoveExpertCommand = new RelayCommand(p => Run(() => RemoveExpert(p as ExpertViewModel)), p => p is ExpertViewModel);
@@ -93,8 +99,13 @@ public sealed class MainViewModel : ObservableObject
         SetColorCommand = new RelayCommand(p => { if (SelectedExpert is not null) SelectedExpert.Color = p as string; });
         SetModelCommand = new RelayCommand(p => { if (SelectedExpert is not null) SelectedExpert.ModelName = p as string; });
         SetEffortCommand = new RelayCommand(p => { if (SelectedExpert is not null) SelectedExpert.Effort = p as string; });
+        SetNodeCommand = new RelayCommand(p => { if (SelectedExpert is not null) SelectedExpert.Node = p as string ?? ""; });
 
         AddCouncilCommand = new RelayCommand(_ => Run(AddCouncil), _ => NewCouncilBlockedReason is null);
+        AddNetworkCouncilCommand = new RelayCommand(_ => Run(AddNetworkCouncil), _ => NewCouncilBlockedReason is null);
+        OpenConsoleCommand = new RelayCommand(p => Run(() => ConsoleWindow.Open((CouncilViewModel)p!, Hub)), p => p is CouncilViewModel { IsNetwork: true });
+        EnrollNodeCommand = new RelayCommand(_ => Run(() => EnrollNode(null)), _ => Hub.IsConnected);
+        RotateNodeTokenCommand = new RelayCommand(p => Run(() => EnrollNode(p as NodeInfo)), p => p is NodeInfo && Hub.IsConnected);
         RemoveCouncilCommand = new RelayCommand(
             p => Run(() => RemoveCouncil(p as CouncilViewModel)), p => p is CouncilViewModel { IsLaunching: false });
         OpenCouncilFolderCommand = new RelayCommand(p => Run(() => OpenCouncilFolder((CouncilViewModel)p!)), p => p is CouncilViewModel { Error: null });
@@ -104,14 +115,14 @@ public sealed class MainViewModel : ObservableObject
         ResumeCouncilCommand = new RelayCommand(
             async p => await RunAsync(() => OpenCouncilAsync((CouncilViewModel)p!, resume: true)),
             // Still useful while some members run: it reopens the ones that are closed.
-            p => Settings.IsClaudeUsable && p is CouncilViewModel { IsLaunching: false, CanResume: true, AllSessionsRunning: false });
+            p => p is CouncilViewModel { IsLaunching: false, CanResume: true, AllSessionsRunning: false } c && CanLaunch(c));
         ResumeRunCommand = new RelayCommand(
             async p => await RunAsync(() => ResumeRunAsync((RunChoice)p!)),
-            p => Settings.IsClaudeUsable && p is RunChoice { Run: not null, Council.IsLaunching: false });
+            p => p is RunChoice { Run: not null, Council.IsLaunching: false } r && CanLaunch(r.Council));
         LaunchCouncilCommand = new RelayCommand(
             async p => await RunAsync(() => OpenCouncilAsync((CouncilViewModel)p!, resume: false)),
             // New conversations only from a stopped council: with sessions open, ■ them first.
-            p => Settings.IsClaudeUsable && p is CouncilViewModel { IsLaunching: false, HasRunningSessions: false });
+            p => p is CouncilViewModel { IsLaunching: false, HasRunningSessions: false } c && CanLaunch(c));
         TerminateCouncilCommand = new RelayCommand(
             async p => await RunAsync(() => TerminateAsync((CouncilViewModel)p!, onlyExpert: null)),
             p => p is CouncilViewModel { IsLaunching: false, HasRunningSessions: true });
@@ -119,7 +130,7 @@ public sealed class MainViewModel : ObservableObject
             async p => await RunAsync(() => TerminateAsync(((MemberChip)p!).Council, ((MemberChip)p!).Expert)),
             p => p is MemberChip { IsRunning: true });
         LaunchMemberCommand = new RelayCommand(
-            async p => await RunAsync(() => LaunchSingleMemberAsync((MemberChip)p!)), p => Settings.IsClaudeUsable && p is MemberChip);
+            async p => await RunAsync(() => LaunchSingleMemberAsync((MemberChip)p!)), p => p is MemberChip chip && CanLaunch(chip.Council));
     }
 
     public ObservableCollection<ExpertViewModel> Experts { get; } = new();
@@ -224,7 +235,12 @@ public sealed class MainViewModel : ObservableObject
     public ICommand SetColorCommand { get; }
     public ICommand SetModelCommand { get; }
     public ICommand SetEffortCommand { get; }
+    public ICommand SetNodeCommand { get; }
     public ICommand AddCouncilCommand { get; }
+    public ICommand AddNetworkCouncilCommand { get; }
+    public ICommand OpenConsoleCommand { get; }
+    public ICommand EnrollNodeCommand { get; }
+    public ICommand RotateNodeTokenCommand { get; }
     public ICommand RemoveCouncilCommand { get; }
     public ICommand OpenCouncilFolderCommand { get; }
     public ICommand OpenLogbookCommand { get; }
@@ -238,6 +254,15 @@ public sealed class MainViewModel : ObservableObject
     public ICommand TerminateMemberCommand { get; }
 
     public SettingsViewModel Settings { get; }
+
+    /// <summary>The connection to the Council Mesh hub (network councils, nodes).</summary>
+    public HubConnection Hub { get; }
+
+    /// <summary>The nodes known to the hub, for the expert editor's node box.</summary>
+    public IReadOnlyList<string> NodeNames => Hub.Nodes.Select(n => n.Node).ToList();
+
+    /// <summary>Local councils need Claude Code on this PC; network councils need the hub.</summary>
+    private bool CanLaunch(CouncilViewModel council) => council.IsNetwork ? Hub.IsConnected : Settings.IsClaudeUsable;
 
     /// <summary>
     /// Saves pending changes to the database, then rewrites expert.json for the experts edited
@@ -262,7 +287,7 @@ public sealed class MainViewModel : ObservableObject
         {
             try
             {
-                ExpertManifest.WriteIfChanged(e.Model);
+                ExpertManifest.WriteIfChanged(e.Model.Folder, e.Model.ToManifest());
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -483,6 +508,22 @@ public sealed class MainViewModel : ObservableObject
         Changed();
     }
 
+    /// <summary>A network council has no local working folder: each node decides where its sessions start.</summary>
+    private void AddNetworkCouncil()
+    {
+        var council = new Council
+        {
+            // Also unique on the hub, where the first user to start a council name owns it.
+            Name = Naming.Unique("NETWORK", Councils.Select(c => c.Name).Concat(Hub.CouncilNames)),
+            IsNetwork = true,
+        };
+        _db.Councils.Add(council);
+        var vm = new CouncilViewModel(council, () => Experts, IsSessionRunning, Changed);
+        Councils.Add(vm);
+        SelectedCouncil = vm;
+        Changed();
+    }
+
     /// <summary>
     /// Deletes the council (and its member rows) from the database. Experts, their folders, the
     /// council's runtime folder and any session still open are left alone.
@@ -507,6 +548,11 @@ public sealed class MainViewModel : ObservableObject
 
     private static void OpenCouncilFolder(CouncilViewModel council)
     {
+        if (council.IsNetwork)
+        {
+            Info("A network council keeps its shared files on the hub, and its protocols are generated for each start: there is no local folder.");
+            return;
+        }
         var dir = AppPaths.CouncilSharedDir(council.Name);
         Process.Start(new ProcessStartInfo { FileName = Path.GetDirectoryName(dir)!, UseShellExecute = true });
     }
@@ -514,6 +560,12 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Opens the logbook the coordinator keeps; it opens at the bottom, where new entries are added.</summary>
     private static void OpenLogbook(CouncilViewModel council)
     {
+        if (council.IsNetwork)
+        {
+            Info($"The coordinator of {council.Name} keeps its logbook as the shared file logbook.md on the hub. "
+                 + "Viewing it from the app is not available yet: ask the coordinator in the console.");
+            return;
+        }
         var path = AppPaths.CouncilLogbook(council.Name);
         if (!File.Exists(path))
         {
@@ -556,6 +608,11 @@ public sealed class MainViewModel : ObservableObject
     /// </summary>
     private async Task OpenCouncilAsync(CouncilViewModel council, bool resume, IReadOnlyDictionary<Guid, Guid>? runSessions = null)
     {
+        if (council.IsNetwork)
+        {
+            await OpenNetworkCouncilAsync(council, resume);
+            return;
+        }
         if (!IsLaunchable(council) || !await IsClaudeReadyAsync()) return;
 
         council.IsLaunching = true;
@@ -645,6 +702,11 @@ public sealed class MainViewModel : ObservableObject
     private async Task LaunchSingleMemberAsync(MemberChip chip)
     {
         var council = chip.Council;
+        if (council.IsNetwork)
+        {
+            await OpenNetworkCouncilAsync(council, resume: true, onlyExpert: chip.Expert);
+            return;
+        }
         if (!IsLaunchable(council) || !await IsClaudeReadyAsync()) return;
 
         var sessionName = Naming.SessionName(council.Name, chip.Expert.Name);
@@ -688,7 +750,11 @@ public sealed class MainViewModel : ObservableObject
     private static string SessionList(CouncilViewModel council, IEnumerable<ExpertViewModel> members)
         => string.Join("\n", members.Select(m => Naming.SessionName(council.Name, m.Name)));
 
-    public bool IsSessionRunning(string sessionName) => _running.Contains(sessionName);
+    /// <summary>
+    /// A local council's session runs as claude.exe on this PC; a network council's agent runs on a
+    /// node, as the hub reports it. Never both: the same name can exist in either world.
+    /// </summary>
+    public bool IsSessionRunning(bool network, string sessionName) => network ? Hub.IsRunning(sessionName) : _running.Contains(sessionName);
 
     /// <summary>
     /// Re-reads which sessions are running (WMI, off the UI thread) and refreshes the council
@@ -774,6 +840,11 @@ public sealed class MainViewModel : ObservableObject
     /// </summary>
     private async Task TerminateAsync(CouncilViewModel council, ExpertViewModel? onlyExpert)
     {
+        if (council.IsNetwork)
+        {
+            await TerminateNetworkAsync(council, onlyExpert);
+            return;
+        }
         var prefix = council.Name + ".";
         var sessions = (await Task.Run(SessionMonitor.RunningSessions))
             .Where(s => onlyExpert is null
@@ -807,6 +878,181 @@ public sealed class MainViewModel : ObservableObject
         await RefreshRunningAsync(force: true);
     }
 
+    // ---- Network councils (Council Mesh) --------------------------------------------------
+
+    /// <summary>
+    /// Starts (or resumes) a network council's members on their nodes through the hub. As for local
+    /// councils, running members are left alone, a fresh Start sends the initial prompt to the
+    /// coordinator and Resume never does. The hub gets every member, so they can all be listed
+    /// and receive messages; only the missing ones (or <paramref name="onlyExpert"/>) start.
+    /// </summary>
+    private async Task OpenNetworkCouncilAsync(CouncilViewModel council, bool resume, ExpertViewModel? onlyExpert = null)
+    {
+        if (!IsNetworkLaunchable(council)) return;
+
+        council.IsLaunching = true;
+        try
+        {
+            var members = council.Members;
+            var running = members.Where(m => Hub.IsRunning(Naming.SessionName(council.Name, m.Name))).ToList();
+            var wanted = onlyExpert is null ? members : new[] { onlyExpert };
+            var toStart = wanted.Except(running).ToList();
+            if (toStart.Count == 0)
+            {
+                Info(onlyExpert is null
+                    ? $"All the members of council {council.Name} are already running."
+                    : $"{Naming.SessionName(council.Name, onlyExpert.Name)} is already running.");
+                return;
+            }
+
+            var fresh = onlyExpert is null && !resume && running.Count == 0;
+            var notes = new List<string>();
+            if (onlyExpert is null && running.Count > 0)
+                notes.Add("Already running, left as they are:\n\n" + SessionList(council, running));
+            if (fresh && council.CanResume)
+                notes.Add("This council already has conversations: Start begins new ones "
+                          + "(the previous ones stay on the nodes). To continue the work, use Resume.");
+            if (notes.Count > 0 && !Confirm(string.Join("\n\n", notes) + "\n\nContinue?")) return;
+
+            var coordinator = council.Coordinator;
+            var models = members.Select(m => m.Model).ToList();
+            var specs = new List<MemberSpec>();
+            var newSessions = new List<(ExpertViewModel Expert, Guid Session)>();
+            foreach (var m in members)
+            {
+                var known = council.Model.SessionFor(m.Id);
+                var starting = toStart.Contains(m);
+                // Resume (and a click on one member) continue the last conversation; the node starts a
+                // new one with the same id if it no longer has it. Start always begins a new one.
+                var resumeIt = starting ? (resume || onlyExpert is not null) && known is not null : known is not null;
+                var sessionId = resumeIt ? known!.Value : Guid.NewGuid();
+                if (starting) newSessions.Add((m, sessionId));
+                var instructions = coordinator is null
+                    ? ProtocolBuilder.NetworkSolo(council.Model, m.Model)
+                    : ProtocolBuilder.BuildNetwork(council.Model, m.Model, models, coordinator.Model);
+                specs.Add(new MemberSpec(m.Name, m.Node, m.NodeFolder, m == coordinator, Blank(m.Description),
+                    Blank(m.ModelName), Blank(m.Effort), sessionId, resumeIt, WorkDir: null, LlmProfile: null, instructions));
+            }
+
+            // Like local councils: the kickoff prompt goes only with a fresh Start (or the first
+            // conversation of a single-expert council opened from its chip).
+            var newSolo = onlyExpert is not null && members.Count == 1 && !specs[0].Resume;
+            var prompt = (fresh || newSolo) && !string.IsNullOrWhiteSpace(council.InitialPrompt) ? council.InitialPrompt : null;
+            var rejected = false;
+            try
+            {
+                await Hub.StartCouncilAsync(new CouncilStartBody(council.Name, specs, prompt, toStart.Select(m => m.Name).ToList()));
+            }
+            catch (HubRejectedException)
+            {
+                rejected = true; // the hub started nothing: the previous conversations stay the ones to resume
+                throw;
+            }
+            finally
+            {
+                // Also after a timeout or a dropped connection: the agents may be running with these ids.
+                if (!rejected)
+                    foreach (var (expert, session) in newSessions) council.Model.SetSession(expert.Id, session);
+            }
+        }
+        finally
+        {
+            council.IsLaunching = false;
+            council.NotifyMembership();
+            SaveNow(); // the new session ids must survive even if the app is closed right away
+            CommandManager.InvalidateRequerySuggested();
+        }
+
+        static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+    }
+
+    /// <summary>The council is valid, the hub connected, and every member's node online with the expert's folder.</summary>
+    private bool IsNetworkLaunchable(CouncilViewModel council)
+    {
+        RefreshExperts(adoptManifests: false);
+        if (council.Error is not null)
+        {
+            Info($"Council {council.Name} can't be started:\n\n{council.Error}");
+            return false;
+        }
+        if (!Hub.IsConnected)
+        {
+            Info("Network councils start through the hub, which is not connected:\n\n" + Hub.Status);
+            return false;
+        }
+        var problems = new List<string>();
+        foreach (var m in council.Members)
+        {
+            if (Hub.Node(m.Node) is not { } node) problems.Add($"{m.Name}: node {m.Node} is not enrolled on the hub.");
+            else if (!node.Online) problems.Add($"{m.Name}: node {node.Node} is offline.");
+            else if (!node.Experts.Any(x => string.Equals(x.Folder, m.NodeFolder, StringComparison.OrdinalIgnoreCase)))
+                problems.Add($"{m.Name}: node {node.Node} has no expert folder {m.NodeFolder} (pull the experts repository there).");
+        }
+        if (problems.Count == 0) return true;
+        Info($"Council {council.Name} can't be started:\n\n" + string.Join("\n", problems));
+        return false;
+    }
+
+    /// <summary>Stops the council's running agents (or one); their conversations stay on the nodes for Resume.</summary>
+    private async Task TerminateNetworkAsync(CouncilViewModel council, ExpertViewModel? onlyExpert)
+    {
+        var addresses = onlyExpert is not null
+            ? new List<string> { Naming.SessionName(council.Name, onlyExpert.Name) }.Where(Hub.IsRunning).ToList()
+            : Hub.AgentsOf(council.Name).Where(a => AgentStates.IsRunning(a.State)).Select(a => a.Address).ToList();
+        if (addresses.Count == 0)
+        {
+            Info("There are no running agents to stop.");
+            return;
+        }
+        if (!Confirm("Stop these agents?\n\n" + string.Join("\n", addresses)
+                     + "\n\nAn agent in the middle of a step gets a few seconds to finish it. The conversations stay on the nodes: Resume reopens them."))
+            return;
+        // Every agent gets its stop even if one fails (e.g. its node just went offline).
+        var failures = new List<string>();
+        foreach (var address in addresses)
+        {
+            try
+            {
+                await Hub.StopAgentAsync(address);
+            }
+            catch (InvalidOperationException ex)
+            {
+                failures.Add($"{address}: {ex.Message}");
+            }
+        }
+        if (failures.Count > 0)
+            Info("Some agents couldn't be stopped:\n\n" + string.Join("\n", failures)
+                 + "\n\nAn agent on an offline node may still be running there: stop it with ■ once the node is back online.");
+    }
+
+    /// <summary>Enrolls a node (or gives an enrolled one a new token) and shows the token once.</summary>
+    private void EnrollNode(NodeInfo? existing)
+    {
+        if (existing is not null && !Confirm($"Give node {existing.Node} a new token?\n\nThe current one stops working at once: "
+                                             + "the node stays offline until its configuration has the new token."))
+            return;
+        var window = new EnrollNodeWindow(existing?.Node, Hub.EnrollAsync) { Owner = Application.Current.MainWindow };
+        window.ShowDialog();
+    }
+
+    private void OnHubStateChanged()
+    {
+        foreach (var e in Experts) e.NodeStatus = NodeStatusOf(e);
+        foreach (var c in Councils) c.NotifyMembership();
+        OnPropertyChanged(nameof(NodeNames));
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private string? NodeStatusOf(ExpertViewModel e)
+    {
+        if (!e.IsNetworkExpert) return null;
+        if (!Hub.IsConnected) return $"Network councils run it on {e.Node} · hub not connected, availability unknown";
+        if (Hub.Node(e.Node) is not { } node) return $"Node {e.Node} is not enrolled on the hub";
+        var found = node.Experts.Any(x => string.Equals(x.Folder, e.NodeFolder, StringComparison.OrdinalIgnoreCase));
+        return $"Runs on {node.Node} ({(node.Online ? "online" : "offline")}) · "
+               + (found ? $"folder {e.NodeFolder} found there" : $"no folder {e.NodeFolder} in its experts: pull the experts repository there");
+    }
+
     // ---- Validation & persistence --------------------------------------------------------
 
     private void Changed()
@@ -838,6 +1084,7 @@ public sealed class MainViewModel : ObservableObject
     {
         foreach (var e in Experts)
         {
+            e.NodeStatus = NodeStatusOf(e);
             e.Error = !Naming.IsValid(e.Name) ? "Invalid name: use only letters, digits, - and _ (max 40)."
                 : Experts.Count(o => string.Equals(o.Name, e.Name, StringComparison.OrdinalIgnoreCase)) > 1
                     ? "Name already used by another expert."
@@ -853,6 +1100,7 @@ public sealed class MainViewModel : ObservableObject
             c.Error = !Naming.IsValid(c.Name) ? "Invalid name: use only letters, digits, - and _ (max 40)."
                 : Councils.Count(o => string.Equals(o.Name, c.Name, StringComparison.OrdinalIgnoreCase)) > 1
                     ? "Name already used by another council."
+                : c.IsNetwork ? NetworkCouncilError(c, members)
                 : string.IsNullOrWhiteSpace(c.WorkingFolder) ? "Choose the council's working folder (where all its sessions start)."
                 : !Directory.Exists(c.WorkingFolder) ? "Working folder not found: " + c.WorkingFolder
                 : members.Count == 0 ? "Add at least one expert."
@@ -862,6 +1110,15 @@ public sealed class MainViewModel : ObservableObject
                 : null;
         }
     }
+
+    private static string? NetworkCouncilError(CouncilViewModel c, IReadOnlyList<ExpertViewModel> members)
+        => members.Count == 0 ? "Add at least one expert."
+            : members.Count > 1 && c.Coordinator is null
+                ? "Two or more experts need the coordinator: mark an expert as coordinator in the Experts tab."
+            : members.FirstOrDefault(m => !m.IsNetworkExpert) is { } local
+                ? $"Expert {local.Name} has no node: assign one in the Experts tab (a network council runs each member on its node)."
+            : members.FirstOrDefault(m => m.Error is not null) is { } bad ? $"Expert {bad.Name}: {bad.Error}"
+            : null;
 
     /// <summary>Only one expert can be coordinator: clear the flag everywhere else.</summary>
     private void OnBecameCoordinator(ExpertViewModel coordinator)

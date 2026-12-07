@@ -22,6 +22,9 @@
                              Style="{StaticResource NavTabStyle}"/>
                 <RadioButton x:Name="ExpertsTab" Content="Experts" GroupName="Nav"
                              Style="{StaticResource NavTabStyle}"/>
+                <RadioButton x:Name="NodesTab" Content="Nodes" GroupName="Nav"
+                             Style="{StaticResource NavTabStyle}"
+                             Visibility="{Binding Hub.IsConfigured, Converter={StaticResource BoolToVis}}"/>
                 <RadioButton x:Name="SettingsTab" Content="Settings" GroupName="Nav"
                              Style="{StaticResource NavTabStyle}"/>
             </StackPanel>
@@ -39,6 +42,10 @@
                     <DockPanel DockPanel.Dock="Top" Margin="7,0,7,4" LastChildFill="True">
                         <Button DockPanel.Dock="Right" Content="＋  New council" VerticalAlignment="Center"
                                 Command="{Binding AddCouncilCommand}" Style="{StaticResource ToolButtonStyle}"/>
+                        <Button DockPanel.Dock="Right" Content="＋  New network council" VerticalAlignment="Center" Margin="0,0,8,0"
+                                Command="{Binding AddNetworkCouncilCommand}" Style="{StaticResource ToolButtonStyle}"
+                                Visibility="{Binding Hub.IsConfigured, Converter={StaticResource BoolToVis}}"
+                                ToolTip="A council whose members run on their Council Mesh nodes (servers, this PC), through the hub"/>
                         <ToggleButton DockPanel.Dock="Right" Content="Favorites only" Margin="0,0,8,0" VerticalAlignment="Center"
                                       IsChecked="{Binding FavoriteCouncilsOnly}" Style="{StaticResource FilterToggleStyle}"/>
                         <TextBlock Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="0,0,12,0"
@@ -149,7 +156,7 @@
                                         <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold"
                                                    TextTrimming="CharacterEllipsis"
                                                    Foreground="{DynamicResource TextPrimary}" Margin="0,0,94,2"/>
-                                        <TextBlock Text="{Binding WorkingFolder}" ToolTip="{Binding WorkingFolder}" FontSize="11"
+                                        <TextBlock Text="{Binding LocationText}" ToolTip="{Binding LocationText}" FontSize="11"
                                                    TextTrimming="CharacterEllipsis" Margin="0,0,94,10"
                                                    Foreground="{DynamicResource TextMuted}"/>
                                         <ItemsControl ItemsSource="{Binding Chips}">
@@ -204,6 +211,11 @@
                                 </DockPanel>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
                                             Margin="0,-6,-6,0">
+                                    <Button Content="&#xE756;" Style="{StaticResource CardIconButtonStyle}" Margin="0,0,4,0"
+                                            ToolTip="Console: follow the agents and write to them"
+                                            Visibility="{Binding IsNetwork, Converter={StaticResource BoolToVis}}"
+                                            Command="{Binding DataContext.OpenConsoleCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}"/>
                                     <Button Content="&#xE736;" Style="{StaticResource CardIconButtonStyle}" Margin="0,0,4,0"
                                             ToolTip="Logbook: the work done by the council, as recorded by its coordinator"
                                             Command="{Binding DataContext.OpenLogbookCommand, RelativeSource={RelativeSource AncestorType=Window}}"
@@ -255,6 +267,21 @@
                                 <TextBlock Text="Name (session prefix: NAME.EXPERT)" Style="{StaticResource FieldLabel}"/>
                                 <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldBox}"/>
 
+                                <CheckBox IsChecked="{Binding IsNetwork}" Margin="0,14,0,0" FontWeight="SemiBold"
+                                          Content="Network council" IsEnabled="{Binding CanChangeMode}"
+                                          ToolTipService.ShowOnDisabled="True"
+                                          ToolTip="Stop the council's sessions (■) before switching between local and network."
+                                          Visibility="{Binding DataContext.Hub.IsConfigured, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                                <StackPanel Visibility="{Binding IsNetwork, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Style="{StaticResource HintText}" Margin="20,0,0,0"
+                                               Text="Each member runs headless on its node (set in the Experts tab), through the hub; follow and talk to them with the console (icon on the card). Each node decides where its sessions start."/>
+                                    <Button Content="Open the console" Style="{StaticResource SmallToolButtonStyle}" HorizontalAlignment="Left"
+                                            Margin="20,8,0,0"
+                                            Command="{Binding DataContext.OpenConsoleCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}"/>
+                                </StackPanel>
+
+                                <StackPanel Visibility="{Binding IsLocal, Converter={StaticResource BoolToVis}}">
                                 <TextBlock Text="Working folder (where all sessions start)" Style="{StaticResource FieldLabel}"/>
                                 <TextBox Text="{Binding WorkingFolder, Mode=OneWay}" IsReadOnly="True" Style="{StaticResource FieldBox}"
                                          Foreground="{DynamicResource TextSecondary}"/>
@@ -268,6 +295,7 @@
                                 </WrapPanel>
                                 <TextBlock Style="{StaticResource HintText}" Margin="0,4,0,0"
                                            Text="Claude Code ties conversations to the folder they start in: this folder is what lets Resume reopen them. Each expert's CLAUDE.md and skills are loaded from its own folder."/>
+                                </StackPanel>
 
                                 <TextBlock Text="Members" Style="{StaticResource FieldLabel}"/>
                                 <ItemsControl ItemsSource="{Binding MemberChoices}">
@@ -315,7 +343,7 @@
                                 <TextBlock Text="{Binding Error}" Style="{StaticResource ErrorLine}"
                                            Visibility="{Binding Error, Converter={StaticResource NullToVis}}"/>
 
-                                <WrapPanel Margin="0,20,0,0">
+                                <WrapPanel Margin="0,20,0,0" Visibility="{Binding IsLocal, Converter={StaticResource BoolToVis}}">
                                     <Button Content="Protocols and shared folder" Style="{StaticResource SmallToolButtonStyle}"
                                             Command="{Binding DataContext.OpenCouncilFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                             CommandParameter="{Binding}"
@@ -374,6 +402,9 @@
                                         <TextBlock Text="{Binding Settings}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                                         <TextBlock Text="{Binding StatusText}" FontSize="12" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource TextSecondary}"/>
+                                        <TextBlock Text="{Binding NodeStatus}" FontSize="12" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource TextSecondary}"
+                                                   Visibility="{Binding NodeStatus, Converter={StaticResource NullToVis}}"/>
                                         <TextBlock Text="{Binding Error}" Style="{StaticResource ErrorLine}"
                                                    Visibility="{Binding Error, Converter={StaticResource NullToVis}}"/>
                                     </StackPanel>
@@ -412,6 +443,25 @@
                                         Command="{Binding DataContext.ChangeExpertFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                         CommandParameter="{Binding}"/>
                             </WrapPanel>
+
+                            <StackPanel Visibility="{Binding DataContext.Hub.IsConfigured, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Node for network councils (empty = local councils only)" Style="{StaticResource FieldLabel}"/>
+                                <TextBox Text="{Binding Node, UpdateSourceTrigger=LostFocus}" Style="{StaticResource FieldBox}"
+                                         ToolTip="Name of a node enrolled on the hub"/>
+                                <ItemsControl ItemsSource="{Binding DataContext.NodeNames, RelativeSource={RelativeSource AncestorType=Window}}"
+                                              Margin="0,6,0,0" ItemTemplate="{StaticResource NodeChipTemplate}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                                <TextBlock Text="{Binding NodeStatus}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
+                                           Foreground="{DynamicResource TextPrimary}"
+                                           Visibility="{Binding NodeStatus, Converter={StaticResource NullToVis}}"/>
+                                <TextBlock Style="{StaticResource HintText}" Margin="0,4,0,0"
+                                           Text="The node runs the expert from a folder with the same name under its experts root, usually a clone of the same git repository. Its permissions come from that folder's .claude\settings.json: there nobody approves tools."/>
+                            </StackPanel>
 
                             <TextBlock Text="Description (shown to the other council members)" Style="{StaticResource FieldLabel}"/>
                             <TextBox Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}"
@@ -496,6 +546,86 @@
                 </Border>
             </Grid>
 
+            <!-- ================================ NODES ================================ -->
+            <DockPanel Visibility="{Binding IsChecked, ElementName=NodesTab, Converter={StaticResource BoolToVis}}"
+                       Margin="18,12,18,0">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <Button DockPanel.Dock="Right" Content="＋  Enroll node…" Command="{Binding EnrollNodeCommand}"
+                            Style="{StaticResource ToolButtonStyle}" VerticalAlignment="Center"/>
+                    <StackPanel>
+                        <TextBlock Text="{Binding Hub.Status}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                        <TextBlock Style="{StaticResource HintText}" Margin="0,2,12,0"
+                                   Text="A node is the Council Mesh service on a machine: it runs the agents of network councils with the experts it finds in its experts folder. Enroll a node to get its token, then assign it to experts in the Experts tab."/>
+                    </StackPanel>
+                </DockPanel>
+                <ListBox ItemsSource="{Binding Hub.Nodes}" Style="{StaticResource CardListStyle}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Width="300">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="New token" Style="{StaticResource SmallToolButtonStyle}" Margin="0"
+                                            ToolTip="Replace the node's token (the current one stops working)"
+                                            Command="{Binding DataContext.RotateNodeTokenCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}"/>
+                                    <TextBlock Text="{Binding Node}" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource TextPrimary}"/>
+                                </DockPanel>
+                                <TextBlock FontSize="12" Margin="0,2,0,6">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
+                                            <Setter Property="Text" Value="○ offline"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Online}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource OkText}"/>
+                                                    <Setter Property="Text" Value="● online"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}">
+                                    <Run Text="{Binding Machine, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Os, Mode=OneWay}"/>
+                                </TextBlock>
+                                <TextBlock FontSize="11" Foreground="{DynamicResource TextSecondary}">
+                                    <Run Text="node "/><Run Text="{Binding NodeVersion, Mode=OneWay}"/><Run Text=" · claude "/><Run Text="{Binding ClaudeVersion, Mode=OneWay}"/>
+                                </TextBlock>
+                                <TextBlock FontSize="11" Foreground="{DynamicResource TextMuted}"
+                                           Text="{Binding LastSeen, StringFormat='last seen {0:g}'}"/>
+                                <TextBlock Text="Experts" Style="{StaticResource FieldLabel}" Margin="0,8,0,3"/>
+                                <ItemsControl ItemsSource="{Binding Experts}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Margin="0,0,6,4" Padding="8,2" CornerRadius="10" BorderThickness="1"
+                                                    BorderBrush="{DynamicResource CardBorder}" ToolTip="{Binding Description}">
+                                                <TextBlock Text="{Binding Folder}" FontSize="12" Foreground="{DynamicResource TextPrimary}"/>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="No expert folders found.">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource HintText}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Experts.Count}" Value="0">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+
             <!-- ================================ SETTINGS ================================ -->
             <ScrollViewer Visibility="{Binding IsChecked, ElementName=SettingsTab, Converter={StaticResource BoolToVis}}"
                           VerticalScrollBarVisibility="Auto" DataContext="{Binding Settings}">
@@ -524,6 +654,31 @@
                         <TextBox Text="{Binding ClaudePath}" Style="{StaticResource FieldBox}"/>
                     </DockPanel>
                     <TextBlock Text="{Binding ClaudeRequirement}" Style="{StaticResource HintText}" Margin="0,6,0,0"/>
+
+                    <TextBlock Text="Council Mesh hub (network councils)" Style="{StaticResource EditorTitle}" Margin="0,30,0,0"/>
+                    <TextBlock Style="{StaticResource HintText}" Margin="0,6,0,0"
+                               Text="Optional. The hub connects the Council Mesh nodes installed on servers and PCs of the company network: network councils run their members there, headless, and messages travel only inside the network."/>
+                    <TextBlock Text="Hub address (e.g. wss://hub.company.local:7480)" Style="{StaticResource FieldLabel}"/>
+                    <TextBox Text="{Binding HubUrl, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldBox}"/>
+                    <TextBlock Text="Console token" Style="{StaticResource FieldLabel}"/>
+                    <PasswordBox x:Name="HubTokenBox" PasswordChanged="OnHubTokenChanged" Style="{StaticResource FieldPasswordBox}"/>
+                    <TextBlock Text="{Binding HubTokenHint}" Style="{StaticResource HintText}" Margin="0,4,0,0"/>
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Content="Connect" Command="{Binding ConnectHubCommand}" Style="{StaticResource SmallToolButtonStyle}"/>
+                        <Button Content="Disconnect and forget the token" Command="{Binding ForgetHubCommand}" Style="{StaticResource SmallToolButtonStyle}"/>
+                    </WrapPanel>
+                    <TextBlock Text="{Binding Hub.Status}" TextWrapping="Wrap" Margin="0,8,0,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Hub.IsConnected}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource OkText}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
 
                     <TextBlock Text="Session launch" Style="{StaticResource EditorTitle}" Margin="0,30,0,0"/>
                     <TextBlock Style="{StaticResource HintText}" Margin="0,6,0,0"

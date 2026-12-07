@@ -17,10 +17,13 @@ public sealed class SettingsViewModel : ObservableObject
     private ClaudeStatus? _claude; // null while the first check runs
     private int _claudeCheck;
 
-    public SettingsViewModel(AppSettings model, Action changed)
+    public SettingsViewModel(AppSettings model, HubConnection hub, Action changed)
     {
         Model = model;
+        Hub = hub;
         _changed = changed;
+        ConnectHubCommand = new RelayCommand(_ => ConnectHub(), _ => !string.IsNullOrWhiteSpace(HubUrl));
+        ForgetHubCommand = new RelayCommand(_ => ForgetHub(), _ => HasHubToken || Hub.IsConfigured);
         BrowsePowerShellCommand = new RelayCommand(_ => BrowsePowerShell());
         AutoDetectPowerShellCommand = new RelayCommand(_ => PowerShellPath = "", _ => !string.IsNullOrWhiteSpace(PowerShellPath));
         RecheckClaudeCommand = new RelayCommand(async _ => await RecheckClaudeAsync());
@@ -92,6 +95,66 @@ public sealed class SettingsViewModel : ObservableObject
     {
         var dlg = new OpenFileDialog { Title = "Choose claude.exe (Claude Code)", Filter = "Claude Code|claude.exe|Programs|*.exe" };
         if (dlg.ShowDialog() == true) ClaudePath = dlg.FileName;
+    }
+
+    // ---- Council Mesh hub (network councils) ------------------------------------------------
+
+    public HubConnection Hub { get; }
+
+    /// <summary>The hub's address, e.g. wss://hub.company.local:7480.</summary>
+    public string HubUrl
+    {
+        get => Model.HubUrl ?? "";
+        set
+        {
+            var v = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            if (v == Model.HubUrl) return;
+            Model.HubUrl = v;
+            OnPropertyChanged();
+            _changed();
+        }
+    }
+
+    /// <summary>The token typed in the view's PasswordBox; saved (encrypted) only by Connect.</summary>
+    public string HubTokenInput { get; set; } = "";
+
+    public bool HasHubToken => Model.HubTokenProtected is not null;
+
+    public string HubTokenHint => HasHubToken
+        ? "A token is saved, encrypted for your Windows user: type one here only to replace it."
+        : "The console token created on the hub with 'CouncilMesh.Hub new-token' (its hash goes in the hub's settings).";
+
+    /// <summary>Raised after Connect saved the typed token, so the view can clear its PasswordBox.</summary>
+    public event Action? HubTokenSaved;
+
+    public ICommand ConnectHubCommand { get; }
+
+    public ICommand ForgetHubCommand { get; }
+
+    /// <summary>Connects with the saved settings (at startup, and from the Connect button).</summary>
+    public void ApplyHub() => Hub.Configure(Model.HubUrl, SecretStore.Unprotect(Model.HubTokenProtected));
+
+    private void ConnectHub()
+    {
+        if (!string.IsNullOrWhiteSpace(HubTokenInput))
+        {
+            Model.HubTokenProtected = SecretStore.Protect(HubTokenInput.Trim());
+            HubTokenInput = "";
+            HubTokenSaved?.Invoke();
+            OnPropertyChanged(nameof(HasHubToken));
+            OnPropertyChanged(nameof(HubTokenHint));
+            _changed();
+        }
+        ApplyHub(); // without a token the status line asks for it
+    }
+
+    private void ForgetHub()
+    {
+        Model.HubTokenProtected = null;
+        ApplyHub(); // disconnects; the status line asks for a token, the address stays
+        OnPropertyChanged(nameof(HasHubToken));
+        OnPropertyChanged(nameof(HubTokenHint));
+        _changed();
     }
 
     // ---- Session host and PowerShell ---------------------------------------------------------
