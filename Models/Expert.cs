@@ -34,6 +34,16 @@ public sealed class Expert
     /// </summary>
     public bool IsCoordinator { get; set; }
 
+    /// <summary>
+    /// The Council Mesh node this expert runs on in network councils (null = local councils only).
+    /// The node must have the same expert folder (by name) under its experts root, typically a clone
+    /// of the same git repository. Local to this app, like favorites.
+    /// </summary>
+    public string? Node { get; set; }
+
     /// <summary>Personal favorite (listed first). Local to this app: never written to expert.json.</summary>
     public bool IsFavorite { get; set; }
+
+    /// <summary>The settings written to the folder's expert.json (favorites are personal, so not included).</summary>
+    public ExpertManifestData ToManifest() => new(Name, Description, Color, Model, Effort, IsCoordinator);
 }

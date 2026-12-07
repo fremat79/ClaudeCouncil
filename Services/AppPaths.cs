@@ -12,7 +12,13 @@ public static class AppPaths
     private static readonly string LocalAppData =
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 
-    public static readonly string AppDataDir = Path.Combine(LocalAppData, "ClaudeCouncilManager");
+    /// <summary>The data folder; CLAUDE_COUNCIL_MANAGER_DATA overrides it (development: a test database).</summary>
+    public static readonly string AppDataDir =
+        Environment.GetEnvironmentVariable("CLAUDE_COUNCIL_MANAGER_DATA") is { Length: > 0 } custom
+            ? Path.GetFullPath(custom)
+            : Path.Combine(LocalAppData, "ClaudeCouncilManager");
+
+    private static bool IsOverridden => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CLAUDE_COUNCIL_MANAGER_DATA"));
 
     public static readonly string DatabasePath = Path.Combine(AppDataDir, "claudecouncil.db");
 
@@ -28,7 +34,7 @@ public static class AppPaths
     /// </summary>
     public static void MigrateLegacyDataFolder()
     {
-        if (Directory.Exists(AppDataDir) || !File.Exists(Path.Combine(LegacyAppDataDir, "claudecouncil.db")))
+        if (IsOverridden || Directory.Exists(AppDataDir) || !File.Exists(Path.Combine(LegacyAppDataDir, "claudecouncil.db")))
             return;
 
         var staging = AppDataDir + ".migrating";

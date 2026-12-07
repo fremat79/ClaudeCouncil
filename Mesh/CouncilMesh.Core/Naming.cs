@@ -1,15 +1,12 @@
-using System;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using System.Text.RegularExpressions;
 
-namespace ClaudeCouncilManager.Services;
+namespace CouncilMesh.Core;
 
 /// <summary>
-/// Expert and council names end up in session names (the address peers use with
-/// SendMessage), Windows Terminal window names and runtime folder names, so they are kept
-/// to a conservative character set.
+/// Expert, council and node names end up in session names (the address members use to reach each
+/// other), Windows Terminal window names and runtime folder names, so they are kept to a
+/// conservative character set.
 /// </summary>
 public static partial class Naming
 {
@@ -18,8 +15,14 @@ public static partial class Naming
     /// <summary>Joins council and expert into the session name, e.g. <c>FEATURE-X.DEV-BE</c>.</summary>
     public static string SessionName(string council, string expert) => $"{council}.{expert}";
 
-    public static bool IsValid(string? name)
+    public static bool IsValid([NotNullWhen(true)] string? name)
         => !string.IsNullOrEmpty(name) && name.Length <= MaxLength && ValidName().IsMatch(name);
+
+    /// <summary>An address is <c>COUNCIL.EXPERT</c>: two valid names joined by a dot.</summary>
+    public static bool IsValidAddress([NotNullWhen(true)] string? address)
+        => address is not null
+           && address.Split('.') is [var council, var expert]
+           && IsValid(council) && IsValid(expert);
 
     /// <summary>Turns an arbitrary folder name into a valid default name.</summary>
     public static string Sanitize(string raw)

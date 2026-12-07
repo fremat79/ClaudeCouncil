@@ -28,6 +28,13 @@ public sealed class Council
     /// <summary>Free text appended to the generated council protocol.</summary>
     public string ExtraInstructions { get; set; } = "";
 
+    /// <summary>
+    /// A network council runs its members on their Council Mesh nodes (see <see cref="Expert.Node"/>),
+    /// through the hub, instead of in local terminal tabs. <see cref="WorkingFolder"/> is not used:
+    /// each node decides where its sessions start.
+    /// </summary>
+    public bool IsNetwork { get; set; }
+
     /// <summary>Personal favorite: listed first on the councils tab.</summary>
     public bool IsFavorite { get; set; }
 

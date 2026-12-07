@@ -33,6 +33,7 @@ public partial class App : Application
                 e.Cancel = true;
                 return;
             }
+            ConsoleWindow.CloseAll(); // nothing to save: the log lives on the hub
             vm.SaveNow();
         };
         // Minimizing sends the window to the notification area; closing still quits the app.

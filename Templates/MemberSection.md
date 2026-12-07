@@ -12,7 +12,7 @@
 - Choose the simplest solution that meets the requirements. Weigh scalability where growth is
   actually expected, but don't build for hypothetical needs.
 - Give a concrete reason for every significant choice. The decisions already taken are in
-  `{{SHARED_DIR}}\decisions.md`: follow them. To change one, ask the coordinator and give the new
+  `{{DECISIONS_FILE}}`: follow them. To change one, ask the coordinator and give the new
   reason.
 - If the coordinator redirects you, stop and follow the new direction. If you disagree, explain why
   with a `question` instead of carrying on.

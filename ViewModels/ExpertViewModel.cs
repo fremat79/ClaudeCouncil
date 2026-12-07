@@ -14,6 +14,7 @@ public sealed class ExpertViewModel : ObservableObject
     private readonly Action _changedLocally;
     private ExpertStatus _status = new(false, null, Array.Empty<string>());
     private string? _error;
+    private string? _nodeStatus;
 
     /// <param name="edited">Called after the user changed a setting (the expert's expert.json gets rewritten).</param>
     /// <param name="becameCoordinator">Called when this expert is made coordinator, to clear the flag elsewhere.</param>
@@ -43,6 +44,36 @@ public sealed class ExpertViewModel : ObservableObject
             OnPropertyChanged();
             _changedLocally();
         }
+    }
+
+    /// <summary>
+    /// The Council Mesh node this expert runs on in network councils; empty = local councils only.
+    /// A deployment choice of this installation, so database-only like <see cref="IsFavorite"/>.
+    /// </summary>
+    public string Node
+    {
+        get => Model.Node ?? "";
+        set
+        {
+            var v = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            if (v == Model.Node) return;
+            Model.Node = v;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsNetworkExpert));
+            _changedLocally();
+        }
+    }
+
+    public bool IsNetworkExpert => Model.Node is not null;
+
+    /// <summary>The folder name the node looks for under its experts root (same repository, same name).</summary>
+    public string NodeFolder => System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(Model.Folder));
+
+    /// <summary>Whether the node is online and has this expert, as last reported by the hub (set by MainViewModel).</summary>
+    public string? NodeStatus
+    {
+        get => _nodeStatus;
+        set => SetProperty(ref _nodeStatus, value);
     }
 
     public string Name

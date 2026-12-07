@@ -1,0 +1,150 @@
+<Window x:Class="ClaudeCouncilManager.Views.ConsoleWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:ClaudeCouncilManager.ViewModels"
+        xmlns:svc="clr-namespace:ClaudeCouncilManager.Services"
+        Title="{Binding Title}"
+        Height="720" Width="1100" MinHeight="420" MinWidth="700"
+        WindowStartupLocation="CenterScreen"
+        Icon="pack://application:,,,/Assets/council.ico"
+        Background="{DynamicResource WindowBackground}"
+        FontFamily="Segoe UI">
+
+    <DockPanel>
+        <!-- Header -->
+        <Border DockPanel.Dock="Top" Background="{DynamicResource TopBarBackground}"
+                BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="18,10">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding HubStatus}" VerticalAlignment="Center"
+                           FontSize="12" Foreground="{DynamicResource TextMuted}"/>
+                <TextBlock Text="{Binding Council.Name}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextPrimary}"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Members -->
+        <Border DockPanel.Dock="Left" Width="240" Style="{StaticResource EditorPanelStyle}" BorderThickness="0,0,1,0">
+            <DockPanel Margin="12,14">
+                <CheckBox DockPanel.Dock="Bottom" IsChecked="{Binding OnlyTarget}" Margin="2,10,0,0"
+                          Content="Show only the selected member"/>
+                <TextBlock DockPanel.Dock="Top" Text="Members" Style="{StaticResource FieldLabel}" Margin="2,0,0,6"/>
+                <ListBox ItemsSource="{Binding Members}" SelectedItem="{Binding Target}" BorderThickness="0"
+                         Background="Transparent">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:ConsoleMember}">
+                            <StackPanel Margin="2,4">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="9" Height="9" Fill="{Binding Color}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                    <TextBlock Text="  ★" Foreground="{DynamicResource Accent}"
+                                               Visibility="{Binding IsCoordinator, Converter={StaticResource BoolToVis}}"/>
+                                </StackPanel>
+                                <TextBlock FontSize="11" Margin="15,1,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource OkText}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                    <Run Text="{Binding State, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Node, Mode=OneWay}"/>
+                                </TextBlock>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
+
+        <!-- Message box -->
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource TopBarBackground}"
+                BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="14,10">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Bottom" Text="{Binding Error}" Style="{StaticResource ErrorLine}"
+                           Visibility="{Binding Error, Converter={StaticResource NullToVis}}"/>
+                <Button DockPanel.Dock="Right" Command="{Binding SendCommand}" Margin="10,0,0,0" MinWidth="150"
+                        VerticalAlignment="Bottom" Height="40" Style="{StaticResource AccentButtonStyle}"
+                        ToolTip="Ctrl+Enter. The agent gets it as a message from the user; it waits on the hub if the agent isn't running.">
+                    <TextBlock Text="{Binding SendLabel}"/>
+                </Button>
+                <TextBox x:Name="DraftBox" Text="{Binding Draft, UpdateSourceTrigger=PropertyChanged}"
+                         Style="{StaticResource MultiLineBox}" Height="72">
+                    <TextBox.InputBindings>
+                        <KeyBinding Key="Enter" Modifiers="Control" Command="{Binding SendCommand}"/>
+                    </TextBox.InputBindings>
+                </TextBox>
+            </DockPanel>
+        </Border>
+
+        <!-- Event stream -->
+        <ListBox x:Name="EntryList" ItemsSource="{Binding Entries}" BorderThickness="0" Background="Transparent"
+                 IsSynchronizedWithCurrentItem="False"
+                 Padding="8,6" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel"
+                 ScrollViewer.ScrollChanged="OnScrollChanged">
+            <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem">
+                    <Setter Property="Padding" Value="4,3"/>
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                    <Setter Property="Focusable" Value="False"/>
+                </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+                <DataTemplate DataType="{x:Type svc:ConsoleEntry}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="62"/>
+                            <ColumnDefinition Width="150"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding Time}" FontFamily="Consolas" FontSize="11"
+                                   Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,8,0">
+                            <TextBlock Text="{Binding Who}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"/>
+                            <TextBlock Text="{Binding ToWho, StringFormat=' → {0}'}" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       Visibility="{Binding ToWho, Converter={StaticResource NullToVis}}"/>
+                        </StackPanel>
+                        <TextBlock x:Name="Body" Grid.Column="2" Text="{Binding Text}" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextPrimary}"/>
+                    </Grid>
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Kind}" Value="message">
+                            <Setter TargetName="Body" Property="Foreground" Value="{DynamicResource Accent}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Kind}" Value="tool">
+                            <Setter TargetName="Body" Property="Foreground" Value="{DynamicResource TextMuted}"/>
+                            <Setter TargetName="Body" Property="FontFamily" Value="Consolas"/>
+                            <Setter TargetName="Body" Property="FontSize" Value="11"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Kind}" Value="denied">
+                            <Setter TargetName="Body" Property="Foreground" Value="{DynamicResource ErrorText}"/>
+                            <Setter TargetName="Body" Property="FontWeight" Value="SemiBold"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Kind}" Value="error">
+                            <Setter TargetName="Body" Property="Foreground" Value="{DynamicResource ErrorText}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Kind}" Value="state">
+                            <Setter TargetName="Body" Property="Foreground" Value="{DynamicResource TextMuted}"/>
+                            <Setter TargetName="Body" Property="FontStyle" Value="Italic"/>
+                            <Setter TargetName="Body" Property="FontSize" Value="11"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Kind}" Value="inbound">
+                            <Setter TargetName="Body" Property="Foreground" Value="{DynamicResource TextMuted}"/>
+                            <Setter TargetName="Body" Property="FontSize" Value="11"/>
+                        </DataTrigger>
+                        <!-- The result repeats the turn's last text: shown only as a marker. -->
+                        <DataTrigger Binding="{Binding Kind}" Value="result">
+                            <Setter TargetName="Body" Property="Text" Value="— turn finished"/>
+                            <Setter TargetName="Body" Property="Foreground" Value="{DynamicResource TextMuted}"/>
+                            <Setter TargetName="Body" Property="FontSize" Value="11"/>
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </DockPanel>
+</Window>

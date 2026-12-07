@@ -16,6 +16,9 @@
     <Version>1.0.0.3</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\council.ico</ApplicationIcon>
+    <!-- This project sits at the repo root, so its default globs would also compile the mesh
+         projects (hub, node, tests); they build on their own and are referenced below. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Mesh/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
@@ -32,6 +35,12 @@
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+    <!-- Naming and ExpertManifest live in the shared library (also used by the mesh hub and node). -->
+    <Using Include="CouncilMesh.Core" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="Mesh\CouncilMesh.Core\CouncilMesh.Core.csproj" />
   </ItemGroup>
 
   <!-- Markdown templates compiled into the exe; read by Services/Templates via their logical name. -->

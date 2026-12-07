@@ -36,6 +36,12 @@ namespace ClaudeCouncilManager.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("HubTokenProtected")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("HubUrl")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PowerShellPath")
                         .HasColumnType("TEXT");
 
@@ -62,6 +68,9 @@ namespace ClaudeCouncilManager.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("IsFavorite")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsNetwork")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Name")
@@ -151,6 +160,10 @@ namespace ClaudeCouncilManager.Data.Migrations
 
                     b.Property<string>("Name")
                         .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Node")
                         .HasMaxLength(40)
                         .HasColumnType("TEXT");
 

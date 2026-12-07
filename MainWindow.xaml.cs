@@ -10,6 +10,16 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        DataContextChanged += (_, e) =>
+        {
+            // The token box can't bind (PasswordBox): it is cleared once Connect has saved the token.
+            if (e.NewValue is MainViewModel vm) vm.Settings.HubTokenSaved += () => HubTokenBox.Clear();
+        };
+    }
+
+    private void OnHubTokenChanged(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm) vm.Settings.HubTokenInput = HubTokenBox.Password;
     }
 
     /// <summary>The ▾ next to Resume opens the list of the council's runs (also on right-click).</summary>

@@ -16,13 +16,14 @@ namespace ClaudeCouncilManager.ViewModels;
 public sealed class CouncilViewModel : ObservableObject
 {
     private readonly Func<IReadOnlyList<ExpertViewModel>> _experts;
-    private readonly Func<string, bool> _isSessionRunning;
+    /// <summary>(network council?, session name) → running, read from the hub or from this PC's claude.exe processes.</summary>
+    private readonly Func<bool, string, bool> _isSessionRunning;
     private readonly Action _changed;
     private string? _error;
     private bool _isLaunching;
 
     public CouncilViewModel(Council model, Func<IReadOnlyList<ExpertViewModel>> experts,
-        Func<string, bool> isSessionRunning, Action changed)
+        Func<bool, string, bool> isSessionRunning, Action changed)
     {
         Model = model;
         _experts = experts;
@@ -60,9 +61,38 @@ public sealed class CouncilViewModel : ObservableObject
         Model.WorkingFolder = folder;
         Model.Sessions.Clear();
         OnPropertyChanged(nameof(WorkingFolder));
+        OnPropertyChanged(nameof(LocationText));
         OnPropertyChanged(nameof(CanResume));
         _changed();
     }
+
+    /// <summary>
+    /// A network council runs its members on their nodes through the hub, headless, and is
+    /// followed from the console window; a local one opens terminal tabs on this machine.
+    /// </summary>
+    public bool IsNetwork
+    {
+        get => Model.IsNetwork;
+        set
+        {
+            if (value == Model.IsNetwork) return;
+            Model.IsNetwork = value;
+            // Conversations live where they started (this PC or the nodes): the other mode can't resume them.
+            Model.Sessions.Clear();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsLocal));
+            NotifyMembership(); // the running chips now come from the other world (hub / this PC)
+            _changed();
+        }
+    }
+
+    public bool IsLocal => !IsNetwork;
+
+    /// <summary>Second line of the card: the working folder, or where a network council's members run.</summary>
+    public string LocationText => IsNetwork
+        ? "Network · " + (Members.Count == 0 ? "no members" : string.Join(", ", Members.Select(m => m.Node).Where(n => n.Length > 0)
+              .Distinct(StringComparer.OrdinalIgnoreCase).DefaultIfEmpty("no nodes assigned")))
+        : WorkingFolder;
 
     /// <summary>True when at least one member has a recorded session that Resume can reopen.</summary>
     public bool CanResume => Members.Any(m => Model.SessionFor(m.Id) is not null);
@@ -135,13 +165,16 @@ public sealed class CouncilViewModel : ObservableObject
         {
             var coordinator = Coordinator;
             return Members
-                .Select(m => new MemberChip(this, m, m == coordinator, _isSessionRunning(Naming.SessionName(Name, m.Name))))
+                .Select(m => new MemberChip(this, m, m == coordinator, _isSessionRunning(IsNetwork, Naming.SessionName(Name, m.Name))))
                 .ToList();
         }
     }
 
     /// <summary>True when at least one member's session is open right now (Stop is enabled).</summary>
     public bool HasRunningSessions => Chips.Any(c => c.IsRunning);
+
+    /// <summary>Local ↔ network only while nothing runs: the app would lose track of the running sessions.</summary>
+    public bool CanChangeMode => !HasRunningSessions;
 
     /// <summary>True when every member's session is open (Resume has nothing left to reopen).</summary>
     public bool AllSessionsRunning => Chips is { Count: > 0 } chips && chips.All(c => c.IsRunning);
@@ -158,7 +191,10 @@ public sealed class CouncilViewModel : ObservableObject
             if (Coordinator is not { } coordinator) return "";
             return $"Coordinator: {coordinator.Name}"
                    + (IsCoordinatorAutoIncluded ? " (added automatically)" : "")
-                   + ". It gets the initial prompt, delegates to the members and collects their answers; it starts last.";
+                   + ". It gets the initial prompt, delegates to the members and collects their answers"
+                   + (IsNetwork
+                       ? ". All members start together: messages to a member still starting wait on the hub."
+                       : "; it starts last.");
         }
     }
 
@@ -172,6 +208,12 @@ public sealed class CouncilViewModel : ObservableObject
     public async Task LoadRunsAsync()
     {
         Runs.Clear();
+        if (IsNetwork)
+        {
+            // The transcripts are on the nodes: only the current run can be resumed.
+            Runs.Add(RunChoice.Status(this, "Network councils resume their current run only (the conversations are on the nodes)."));
+            return;
+        }
         Runs.Add(RunChoice.Status(this, "Looking for conversations…"));
         var folder = WorkingFolder;
         var name = Name;
@@ -239,8 +281,10 @@ public sealed class CouncilViewModel : ObservableObject
         OnPropertyChanged(nameof(Coordinator));
         OnPropertyChanged(nameof(Chips));
         OnPropertyChanged(nameof(CoordinatorInfo));
+        OnPropertyChanged(nameof(LocationText));
         OnPropertyChanged(nameof(CanResume));
         OnPropertyChanged(nameof(HasRunningSessions));
+        OnPropertyChanged(nameof(CanChangeMode));
         OnPropertyChanged(nameof(AllSessionsRunning));
         foreach (var choice in MemberChoices) choice.Refresh();
     }
